@@ -389,7 +389,31 @@
             else if (side === 1) { x = 620; y = Math.random()*600; vx = -speed; vy = 0; }
             else if (side === 2) { x = Math.random()*600; y = -20; vx = 0; vy = speed; }
             else { x = Math.random()*600; y = 620; vx = 0; vy = -speed; }
-            obstacles.push({ x, y, vx, vy, color: '#ff0055' });
+            const split = phase >= 4 && Math.random() < 0.45;
+            const splitDist = 140 + Math.random() * 140;
+            obstacles.push({ x, y, vx, vy, color: '#ff0055', split, splitDist, traveled: 0 });
+        }
+
+        function splitEnemy(ob) {
+            const speed = Math.hypot(ob.vx, ob.vy) || 3;
+            const dirs = [
+                { vx: speed, vy: 0 },
+                { vx: -speed, vy: 0 },
+                { vx: 0, vy: speed },
+                { vx: 0, vy: -speed }
+            ];
+            dirs.forEach(d => {
+                obstacles.push({
+                    x: ob.x,
+                    y: ob.y,
+                    vx: d.vx,
+                    vy: d.vy,
+                    color: '#ff0055',
+                    split: false,
+                    splitDist: 0,
+                    traveled: 0
+                });
+            });
         }
 
         function update() {
@@ -407,6 +431,12 @@
                 for (let i = obstacles.length - 1; i >= 0; i--) {
                     let ob = obstacles[i];
                     ob.x += ob.vx; ob.y += ob.vy;
+                    ob.traveled += Math.hypot(ob.vx, ob.vy);
+                    if (ob.split && ob.traveled >= ob.splitDist) {
+                        obstacles.splice(i, 1);
+                        splitEnemy(ob);
+                        continue;
+                    }
                     const dist = Math.hypot(px - ob.x, py - ob.y);
                     
                     if (dist < 22) {
