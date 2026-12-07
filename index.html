@@ -492,7 +492,7 @@
 
         function getSpawnRate() {
             const baseRate = 0.03 + (phase * 0.01);
-            if (phase === 4) return 0.50;
+            if (phase === 4) return baserate * 0.50;
             if (phase === 5) return baseRate * 0.75;
             return baseRate;
         }
