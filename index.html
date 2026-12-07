@@ -311,7 +311,8 @@
         const pauseBtn = document.getElementById('pause-btn');
         canvas.width = 600; canvas.height = 600;
 
-        let score = 0, angle = 0, rotationDir = 0.08, obstacles = [], phase = 1;
+        let score = window.location.hash === '#test' ? 100 : 0, angle = 0, rotationDir = 0.08, obstacles = [], phase = 1;
+        scoreUI.innerText = Math.floor(score);
         let gameState = 'START'; 
         const centerX = 300, centerY = 300, orbitRadius = 90;
 
