@@ -274,7 +274,7 @@
                     </div>
                 </div>
 
-                <button class="btn btn-retry" onclick="location.reload()">リトライ</button>
+                <button class="btn btn-retry" id="retry-btn">リトライ</button>
             </div>
         </div>
 
@@ -311,16 +311,70 @@
         const pauseBtn = document.getElementById('pause-btn');
         canvas.width = 600; canvas.height = 600;
 
+        const initialSubmissionHTML = `
+            <div class="input-group">
+                <input type="text" id="player-name" placeholder="NAME" maxlength="10">
+                <button class="btn-send" id="submit-btn">送信</button>
+            </div>`;
+
         let score = window.location.hash === '#test' ? 100 : 0, angle = 0, rotationDir = 0.08, obstacles = [], phase = 1;
         scoreUI.innerText = Math.floor(score);
         let gameState = 'START'; 
         const centerX = 300, centerY = 300, orbitRadius = 90;
+        const hellColors = ['#ff0055', '#ffaa00', '#00ff88', '#00e5ff', '#aa55ff', '#ff44cc'];
+
+        function getPhase4Color() {
+            return hellColors[Math.floor(Math.random() * hellColors.length)];
+        }
+
+        function syncPhaseByScore() {
+            if (score > 150) {
+                phase = 5;
+                phaseUI.innerText = "PHASE: 5 (CHAOS)";
+                phaseUI.style.color = "#ffcc00";
+            } else if (score > 100) {
+                phase = 4;
+                phaseUI.innerText = "PHASE: 4 (HELL)";
+                phaseUI.style.color = "#ff00ff";
+            } else if (score > 50) {
+                phase = 3;
+                phaseUI.innerText = "PHASE: 3 (hard)";
+                phaseUI.style.color = "#ff0055";
+            } else if (score > 20) {
+                phase = 2;
+                phaseUI.innerText = "PHASE: 2 (normal)";
+                phaseUI.style.color = "#ff0055";
+            } else {
+                phase = 1;
+                phaseUI.innerText = "PHASE: 1 (easy)";
+                phaseUI.style.color = "#ff0055";
+            }
+        }
+
+        function resetGame() {
+            score = window.location.hash === '#test' ? 100 : 0;
+            angle = 0;
+            rotationDir = 0.08;
+            obstacles = [];
+            syncPhaseByScore();
+            scoreUI.innerText = Math.floor(score);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            document.getElementById('result-screen').style.display = 'none';
+            document.getElementById('pause-screen').style.display = 'none';
+            document.getElementById('submission-ui').innerHTML = initialSubmissionHTML;
+            bindSubmitEvent();
+            pauseBtn.style.display = 'block';
+            gameState = 'PLAYING';
+        }
 
         document.getElementById('start-btn').onclick = () => {
             document.getElementById('start-screen').style.display = 'none';
+            syncPhaseByScore();
             pauseBtn.style.display = 'block';
             gameState = 'PLAYING';
         };
+
+        document.getElementById('retry-btn').onclick = resetGame;
 
         pauseBtn.onclick = () => {
             if (gameState === 'PLAYING') {
@@ -362,24 +416,28 @@
             }
         }
 
-        document.getElementById('submit-btn').onclick = async () => {
-            const nameInput = document.getElementById('player-name');
-            const name = nameInput.value.trim() || "のーねーむ";
-            const btn = document.getElementById('submit-btn');
-            btn.disabled = true;
+        function bindSubmitEvent() {
+            document.getElementById('submit-btn').onclick = async () => {
+                const nameInput = document.getElementById('player-name');
+                const name = nameInput.value.trim() || "のーねーむ";
+                const btn = document.getElementById('submit-btn');
+                btn.disabled = true;
 
-            try {
-                await addDoc(collection(db, "world_ranking"), {
-                    name: name,
-                    score: Math.floor(score),
-                    createdAt: serverTimestamp()
-                });
-                document.getElementById('submission-ui').innerHTML = "<div style='color:#0ff; padding:10px; font-weight:bold;'>SYNCED</div>";
-                fetchRankings();
-            } catch (e) {
-                btn.disabled = false;
-            }
-        };
+                try {
+                    await addDoc(collection(db, "world_ranking"), {
+                        name: name,
+                        score: Math.floor(score),
+                        createdAt: serverTimestamp()
+                    });
+                    document.getElementById('submission-ui').innerHTML = "<div style='color:#0ff; padding:10px; font-weight:bold;'>SYNCED</div>";
+                    fetchRankings();
+                } catch (e) {
+                    btn.disabled = false;
+                }
+            };
+        }
+
+        bindSubmitEvent();
 
         function createEnemy() {
             const side = Math.floor(Math.random() * 4);
@@ -389,9 +447,14 @@
             else if (side === 1) { x = 620; y = Math.random()*600; vx = -speed; vy = 0; }
             else if (side === 2) { x = Math.random()*600; y = -20; vx = 0; vy = speed; }
             else { x = Math.random()*600; y = 620; vx = 0; vy = -speed; }
-            const split = phase >= 4 && Math.random() < 0.45;
+
+            const isCurve = phase >= 5 && Math.random() < 0.45;
+            const curveRate = isCurve ? (Math.random() < 0.5 ? 1 : -1) * (0.025 + Math.random() * 0.025) : 0;
+            const split = !isCurve && phase >= 4 && Math.random() < 0.4;
             const splitDist = 140 + Math.random() * 140;
-            obstacles.push({ x, y, vx, vy, color: '#ff0055', split, splitDist, traveled: 0 });
+            const color = isCurve ? '#ffd000' : (phase >= 4 ? getPhase4Color() : '#ff0055');
+
+            obstacles.push({ x, y, vx, vy, color, split, splitDist, traveled: 0, isCurve, curveRate });
         }
 
         function splitEnemy(ob) {
@@ -408,28 +471,46 @@
                     y: ob.y,
                     vx: d.vx,
                     vy: d.vy,
-                    color: '#ff0055',
+                    color: phase >= 4 ? getPhase4Color() : ob.color,
                     split: false,
                     splitDist: 0,
-                    traveled: 0
+                    traveled: 0,
+                    isCurve: false,
+                    curveRate: 0
                 });
             });
+        }
+
+        function getSpawnRate() {
+            const baseRate = 0.03 + (phase * 0.01);
+            if (phase === 4) return baseRate * 0.25;
+            if (phase === 5) return baseRate * 0.75;
+            return baseRate;
         }
 
         function update() {
             if (gameState === 'PLAYING') {
                 angle += rotationDir;
-                if (score > 20 && phase === 1) { phase = 2; phaseUI.innerText = "PHASE: 2 (normal)"; }
-                if (score > 50 && phase === 2) { phase = 3; phaseUI.innerText = "PHASE: 3 (hard)"; }
-                if (score > 100 && phase === 3) { phase = 4; phaseUI.innerText = "PHASE: 4 (HELL)"; phaseUI.style.color = "#ff00ff"; }
+                if (score > 150 && phase < 5) { phase = 5; phaseUI.innerText = "PHASE: 5 (CHAOS)"; phaseUI.style.color = "#ffcc00"; }
+                else if (score > 100 && phase < 4) { phase = 4; phaseUI.innerText = "PHASE: 4 (HELL)"; phaseUI.style.color = "#ff00ff"; }
+                else if (score > 50 && phase < 3) { phase = 3; phaseUI.innerText = "PHASE: 3 (hard)"; }
+                else if (score > 20 && phase < 2) { phase = 2; phaseUI.innerText = "PHASE: 2 (normal)"; }
 
-                if (Math.random() < 0.03 + (phase * 0.01)) createEnemy();
+                if (Math.random() < getSpawnRate()) createEnemy();
 
                 const px = centerX + Math.cos(angle) * orbitRadius;
                 const py = centerY + Math.sin(angle) * orbitRadius;
 
                 for (let i = obstacles.length - 1; i >= 0; i--) {
                     let ob = obstacles[i];
+                    if (ob.isCurve) {
+                        const cos = Math.cos(ob.curveRate);
+                        const sin = Math.sin(ob.curveRate);
+                        const nvx = ob.vx * cos - ob.vy * sin;
+                        const nvy = ob.vx * sin + ob.vy * cos;
+                        ob.vx = nvx;
+                        ob.vy = nvy;
+                    }
                     ob.x += ob.vx; ob.y += ob.vy;
                     ob.traveled += Math.hypot(ob.vx, ob.vy);
                     if (ob.split && ob.traveled >= ob.splitDist) {
