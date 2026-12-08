@@ -310,11 +310,21 @@
         const pauseBtn = document.getElementById('pause-btn');
         canvas.width = 600; canvas.height = 600;
 
-        let score = window.location.hash === '#test' ? 100 : 0, angle = 0, rotationDir = 0.08, obstacles = [], phase = 1;
+        let score = window.location.hash === '#test' ? 100 : 0;
+        let angle = 0;
+        let rotationDir = 0.08;
+        let accumulatedAngle = 0; // 基準点からの累積回転量（ラジアン）
+        let obstacles = [];
+        let phase = 1;
         scoreUI.innerText = Math.floor(score);
         let gameState = 'START'; 
         const centerX = 300, centerY = 300, orbitRadius = 90;
         const hellColors = ['#ff0055', '#ffaa00', '#00ff88', '#00e5ff', '#aa55ff', '#ff44cc'];
+
+        function addScore(points) {
+            score += points;
+            scoreUI.innerText = Math.floor(score);
+        }
 
         function getPhase4Color() {
             return hellColors[Math.floor(Math.random() * hellColors.length)];
@@ -339,7 +349,11 @@
         };
 
         canvas.addEventListener('pointerdown', () => {
-            if (gameState === 'PLAYING') rotationDir *= -1;
+            if (gameState === 'PLAYING') {
+                rotationDir *= -1;
+                // 逆回転したら現在位置を新しい基準点として累積回転量をリセット
+                accumulatedAngle = 0;
+            }
         });
 
         async function fetchRankings() {
@@ -397,7 +411,6 @@
             const isCurve = phase >= 5 && Math.random() < 0.45;
             const curveRate = isCurve ? (Math.random() < 0.5 ? 1 : -1) * (0.03 + Math.random() * 0.025) : 0;
             
-            // Phase 5では分裂弾が2段階分裂する（splitCount: 2）
             let splitCount = 0;
             if (!isCurve && phase >= 4 && Math.random() < 0.4) {
                 splitCount = phase >= 5 ? 2 : 1;
@@ -408,14 +421,13 @@
             obstacles.push({ 
                 x, y, vx, vy, color, 
                 splitCount, splitDist, traveled: 0, 
-                isCurve, curveRate, hasCurved: false 
+                isCurve, curveRate, hasCurved: false, curvedAngle: 0
             });
         }
 
         function splitEnemy(ob) {
             const speed = Math.hypot(ob.vx, ob.vy) || 3;
             const nextSplitCount = ob.splitCount - 1;
-            // 2回目の分裂時は斜め方向（45度ずらし）に飛ばすと視認性・避けやすさが向上
             const isSecondStage = (phase >= 5 && nextSplitCount === 0);
             const dirs = isSecondStage ? [
                 { vx: speed * 0.707, vy: speed * 0.707 },
@@ -441,7 +453,8 @@
                     traveled: 0,
                     isCurve: false,
                     curveRate: 0,
-                    hasCurved: false
+                    hasCurved: false,
+                    curvedAngle: 0
                 });
             });
         }
@@ -456,6 +469,14 @@
         function update() {
             if (gameState === 'PLAYING') {
                 angle += rotationDir;
+                accumulatedAngle += Math.abs(rotationDir);
+
+                // 軌道を一周（2πラジアン）するごとに1ポイント追加
+                if (accumulatedAngle >= Math.PI * 2) {
+                    accumulatedAngle -= Math.PI * 2;
+                    addScore(1);
+                }
+
                 if (score > 150 && phase < 5) { phase = 5; phaseUI.innerText = "PHASE: 5 (CHAOS)"; phaseUI.style.color = "#ffcc00"; }
                 else if (score > 100 && phase < 4) { phase = 4; phaseUI.innerText = "PHASE: 4 (HELL)"; phaseUI.style.color = "#ff00ff"; }
                 else if (score > 50 && phase < 3) { phase = 3; phaseUI.innerText = "PHASE: 3 (hard)"; }
@@ -469,7 +490,7 @@
                 for (let i = obstacles.length - 1; i >= 0; i--) {
                     let ob = obstacles[i];
                     
-                    // カーブ弾：軌道の中心（X=300またはY=300のライン）に到達したら曲がり始める
+                    // カーブ弾：軌道中心ライン到達後に90度（π/2）だけ曲がり、その後は直進
                     if (ob.isCurve) {
                         if (!ob.hasCurved) {
                             if ((ob.vx > 0 && ob.x >= centerX) ||
@@ -479,20 +500,22 @@
                                 ob.hasCurved = true;
                             }
                         }
-                        if (ob.hasCurved) {
-                            const cos = Math.cos(ob.curveRate);
-                            const sin = Math.sin(ob.curveRate);
+                        if (ob.hasCurved && ob.curvedAngle < Math.PI / 2) {
+                            const remaining = (Math.PI / 2) - ob.curvedAngle;
+                            const stepRate = Math.sign(ob.curveRate) * Math.min(Math.abs(ob.curveRate), remaining);
+                            const cos = Math.cos(stepRate);
+                            const sin = Math.sin(stepRate);
                             const nvx = ob.vx * cos - ob.vy * sin;
                             const nvy = ob.vx * sin + ob.vy * cos;
                             ob.vx = nvx;
                             ob.vy = nvy;
+                            ob.curvedAngle += Math.abs(stepRate);
                         }
                     }
 
                     ob.x += ob.vx; ob.y += ob.vy;
                     ob.traveled += Math.hypot(ob.vx, ob.vy);
 
-                    // 分裂処理（splitCountが残っていれば分裂）
                     if (ob.splitCount > 0 && ob.traveled >= ob.splitDist) {
                         obstacles.splice(i, 1);
                         splitEnemy(ob);
@@ -512,8 +535,7 @@
 
                     if (ob.x < -100 || ob.x > 700 || ob.y < -100 || ob.y > 700) {
                         obstacles.splice(i, 1);
-                        score += 1;
-                        scoreUI.innerText = Math.floor(score);
+                        addScore(1);
                     }
                 }
                 draw(px, py);
@@ -529,7 +551,6 @@
             ctx.beginPath(); ctx.arc(centerX, centerY, orbitRadius, 0, Math.PI*2); ctx.stroke();
             obstacles.forEach(ob => {
                 ctx.fillStyle = ob.color;
-                // 2段階分裂する親弾は少し大きく描画して判別しやすく
                 const size = ob.splitCount >= 2 ? 28 : 24;
                 ctx.fillRect(ob.x - size / 2, ob.y - size / 2, size, size);
             });
