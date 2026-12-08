@@ -288,7 +288,6 @@
         import { getFirestore, collection, addDoc, query, orderBy, limit, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
         // Your web app's Firebase configuration
-        // For Firebase JS SDK v7.20.0 and later, measurementId is optional
         const firebaseConfig = {
             apiKey: "AIzaSyAWpwynbMGAfEPZYENhMzAcb0WnHp_D3D0",
             authDomain: "game-23183.firebaseapp.com",
@@ -396,22 +395,40 @@
             else { x = Math.random()*600; y = 620; vx = 0; vy = -speed; }
 
             const isCurve = phase >= 5 && Math.random() < 0.45;
-            const curveRate = isCurve ? (Math.random() < 0.5 ? 1 : -1) * (0.025 + Math.random() * 0.025) : 0;
-            const split = !isCurve && phase >= 4 && Math.random() < 0.4;
+            const curveRate = isCurve ? (Math.random() < 0.5 ? 1 : -1) * (0.03 + Math.random() * 0.025) : 0;
+            
+            // Phase 5では分裂弾が2段階分裂する（splitCount: 2）
+            let splitCount = 0;
+            if (!isCurve && phase >= 4 && Math.random() < 0.4) {
+                splitCount = phase >= 5 ? 2 : 1;
+            }
             const splitDist = 140 + Math.random() * 140;
             const color = isCurve ? '#ffd000' : (phase >= 4 ? getPhase4Color() : '#ff0055');
 
-            obstacles.push({ x, y, vx, vy, color, split, splitDist, traveled: 0, isCurve, curveRate });
+            obstacles.push({ 
+                x, y, vx, vy, color, 
+                splitCount, splitDist, traveled: 0, 
+                isCurve, curveRate, hasCurved: false 
+            });
         }
 
         function splitEnemy(ob) {
             const speed = Math.hypot(ob.vx, ob.vy) || 3;
-            const dirs = [
+            const nextSplitCount = ob.splitCount - 1;
+            // 2回目の分裂時は斜め方向（45度ずらし）に飛ばすと視認性・避けやすさが向上
+            const isSecondStage = (phase >= 5 && nextSplitCount === 0);
+            const dirs = isSecondStage ? [
+                { vx: speed * 0.707, vy: speed * 0.707 },
+                { vx: -speed * 0.707, vy: speed * 0.707 },
+                { vx: speed * 0.707, vy: -speed * 0.707 },
+                { vx: -speed * 0.707, vy: -speed * 0.707 }
+            ] : [
                 { vx: speed, vy: 0 },
                 { vx: -speed, vy: 0 },
                 { vx: 0, vy: speed },
                 { vx: 0, vy: -speed }
             ];
+
             dirs.forEach(d => {
                 obstacles.push({
                     x: ob.x,
@@ -419,11 +436,12 @@
                     vx: d.vx,
                     vy: d.vy,
                     color: phase >= 4 ? getPhase4Color() : ob.color,
-                    split: false,
-                    splitDist: 0,
+                    splitCount: nextSplitCount,
+                    splitDist: nextSplitCount > 0 ? (90 + Math.random() * 70) : 0,
                     traveled: 0,
                     isCurve: false,
-                    curveRate: 0
+                    curveRate: 0,
+                    hasCurved: false
                 });
             });
         }
@@ -431,7 +449,7 @@
         function getSpawnRate() {
             const baseRate = 0.03 + (phase * 0.01);
             if (phase === 4) return baseRate * 0.50;
-            if (phase === 5) return baseRate * 0.75;
+            if (phase === 5) return baseRate * 0.65;
             return baseRate;
         }
 
@@ -450,21 +468,37 @@
 
                 for (let i = obstacles.length - 1; i >= 0; i--) {
                     let ob = obstacles[i];
+                    
+                    // カーブ弾：軌道の中心（X=300またはY=300のライン）に到達したら曲がり始める
                     if (ob.isCurve) {
-                        const cos = Math.cos(ob.curveRate);
-                        const sin = Math.sin(ob.curveRate);
-                        const nvx = ob.vx * cos - ob.vy * sin;
-                        const nvy = ob.vx * sin + ob.vy * cos;
-                        ob.vx = nvx;
-                        ob.vy = nvy;
+                        if (!ob.hasCurved) {
+                            if ((ob.vx > 0 && ob.x >= centerX) ||
+                                (ob.vx < 0 && ob.x <= centerX) ||
+                                (ob.vy > 0 && ob.y >= centerY) ||
+                                (ob.vy < 0 && ob.y <= centerY)) {
+                                ob.hasCurved = true;
+                            }
+                        }
+                        if (ob.hasCurved) {
+                            const cos = Math.cos(ob.curveRate);
+                            const sin = Math.sin(ob.curveRate);
+                            const nvx = ob.vx * cos - ob.vy * sin;
+                            const nvy = ob.vx * sin + ob.vy * cos;
+                            ob.vx = nvx;
+                            ob.vy = nvy;
+                        }
                     }
+
                     ob.x += ob.vx; ob.y += ob.vy;
                     ob.traveled += Math.hypot(ob.vx, ob.vy);
-                    if (ob.split && ob.traveled >= ob.splitDist) {
+
+                    // 分裂処理（splitCountが残っていれば分裂）
+                    if (ob.splitCount > 0 && ob.traveled >= ob.splitDist) {
                         obstacles.splice(i, 1);
                         splitEnemy(ob);
                         continue;
                     }
+
                     const dist = Math.hypot(px - ob.x, py - ob.y);
                     
                     if (dist < 22) {
@@ -495,7 +529,9 @@
             ctx.beginPath(); ctx.arc(centerX, centerY, orbitRadius, 0, Math.PI*2); ctx.stroke();
             obstacles.forEach(ob => {
                 ctx.fillStyle = ob.color;
-                ctx.fillRect(ob.x - 12, ob.y - 12, 24, 24);
+                // 2段階分裂する親弾は少し大きく描画して判別しやすく
+                const size = ob.splitCount >= 2 ? 28 : 24;
+                ctx.fillRect(ob.x - size / 2, ob.y - size / 2, size, size);
             });
             ctx.fillStyle = "#fff";
             ctx.shadowBlur = 15; ctx.shadowColor = "#fff";
