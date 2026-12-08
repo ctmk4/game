@@ -320,6 +320,7 @@
         let accumulatedAngle = 0;
         let obstacles = [];
         let phase = 1;
+        let lastFrameTime = performance.now();
         scoreUI.innerText = Math.floor(score);
         let gameState = 'START'; 
         const centerX = 300, centerY = 300, orbitRadius = 90;
@@ -337,6 +338,7 @@
         document.getElementById('start-btn').onclick = () => {
             document.getElementById('start-screen').style.display = 'none';
             pauseBtn.style.display = 'block';
+            lastFrameTime = performance.now();
             gameState = 'PLAYING';
         };
 
@@ -348,8 +350,11 @@
         };
 
         document.getElementById('resume-btn').onclick = () => {
-            gameState = 'PLAYING';
-            document.getElementById('pause-screen').style.display = 'none';
+            if (gameState === 'PAUSED') {
+                lastFrameTime = performance.now();
+                gameState = 'PLAYING';
+                document.getElementById('pause-screen').style.display = 'none';
+            }
         };
 
         canvas.addEventListener('pointerdown', () => {
@@ -424,6 +429,7 @@
             obstacles.push({ 
                 x, y, vx, vy, color, 
                 splitCount, splitDist, traveled: 0, 
+                ageAfterSplit: 0,
                 isCurve, curveRate, hasCurved: false, curvedAngle: 0
             });
         }
@@ -431,13 +437,8 @@
         function splitEnemy(ob) {
             const speed = Math.hypot(ob.vx, ob.vy) || 3;
             const nextSplitCount = ob.splitCount - 1;
-            const isSecondStage = (phase >= 5 && nextSplitCount === 0);
-            const dirs = isSecondStage ? [
-                { vx: speed * 0.707, vy: speed * 0.707 },
-                { vx: -speed * 0.707, vy: speed * 0.707 },
-                { vx: speed * 0.707, vy: -speed * 0.707 },
-                { vx: -speed * 0.707, vy: -speed * 0.707 }
-            ] : [
+            // 1回目・2回目の分岐ともに十字（上下左右の4方向）
+            const dirs = [
                 { vx: speed, vy: 0 },
                 { vx: -speed, vy: 0 },
                 { vx: 0, vy: speed },
@@ -454,6 +455,7 @@
                     splitCount: nextSplitCount,
                     splitDist: nextSplitCount > 0 ? (90 + Math.random() * 70) : 0,
                     traveled: 0,
+                    ageAfterSplit: 0,
                     isCurve: false,
                     curveRate: 0,
                     hasCurved: false,
@@ -465,11 +467,14 @@
         function getSpawnRate() {
             const baseRate = 0.03 + (phase * 0.01);
             if (phase === 4) return baseRate * 0.50;
-            if (phase === 5) return baseRate * 0.65;
+            if (phase === 5) return baseRate * 0.42; // フェーズ5の出現間隔を少し長く
             return baseRate;
         }
 
-        function update() {
+        function update(now = performance.now()) {
+            const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+            lastFrameTime = now;
+
             if (gameState === 'PLAYING') {
                 angle += rotationDir;
                 accumulatedAngle += Math.abs(rotationDir);
@@ -517,7 +522,13 @@
                     ob.x += ob.vx; ob.y += ob.vy;
                     ob.traveled += Math.hypot(ob.vx, ob.vy);
 
-                    if (ob.splitCount > 0 && ob.traveled >= ob.splitDist) {
+                    // 1回目の分岐後（splitCount === 1）から経過時間をカウントし、最低1秒後に2回目の分岐を許可
+                    const isSecondSplit = (ob.splitCount === 1 && phase >= 5);
+                    if (isSecondSplit) {
+                        ob.ageAfterSplit += dt;
+                    }
+
+                    if (ob.splitCount > 0 && ob.traveled >= ob.splitDist && (!isSecondSplit || ob.ageAfterSplit >= 1.0)) {
                         obstacles.splice(i, 1);
                         splitEnemy(ob);
                         continue;
