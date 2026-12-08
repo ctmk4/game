@@ -244,7 +244,7 @@
     <div id="game-container">
         <button id="pause-btn">STOP</button>
         <div id="ui">
-            <div id="phase-ui" class="phase-display">1</div>
+            <div id="phase-ui" class="phase-display">PHASE: 1 (easy)</div>
             <div id="score-ui" class="score-display">0</div>
         </div>
 
@@ -254,8 +254,8 @@
         </div>
 
         <div id="pause-screen" class="overlay" style="display:none;">
-            <h2 style="font-size: 3rem;">中断</h2>
-            <button class="btn btn-retry" id="resume-btn" style="width: auto;">始める</button>
+            <h2 style="font-size: 3rem;">PAUSED</h2>
+            <button class="btn btn-retry" id="resume-btn" style="width: auto;">Resume</button>
         </div>
 
         <div id="result-screen" class="overlay" style="display:none;">
@@ -269,7 +269,7 @@
 
                 <div id="submission-ui">
                     <div class="input-group">
-                        <input type="text" id="player-name" placeholder="名前" maxlength="10">
+                        <input type="text" id="player-name" placeholder="NAME" maxlength="10">
                         <button class="btn-send" id="submit-btn">送信</button>
                     </div>
                 </div>
@@ -310,10 +310,11 @@
         const pauseBtn = document.getElementById('pause-btn');
         canvas.width = 600; canvas.height = 600;
 
-        let score = window.location.hash === '#test' ? 151 : 0;
+        const isTestMode = window.location.hash === '#test';
+        let score = isTestMode ? 151 : 0;
         let angle = 0;
         let rotationDir = 0.08;
-        let accumulatedAngle = 0; // 基準点からの累積回転量（ラジアン）
+        let accumulatedAngle = 0;
         let obstacles = [];
         let phase = 1;
         scoreUI.innerText = Math.floor(score);
@@ -351,7 +352,6 @@
         canvas.addEventListener('pointerdown', () => {
             if (gameState === 'PLAYING') {
                 rotationDir *= -1;
-                // 逆回転したら現在位置を新しい基準点として累積回転量をリセット
                 accumulatedAngle = 0;
             }
         });
@@ -471,16 +471,15 @@
                 angle += rotationDir;
                 accumulatedAngle += Math.abs(rotationDir);
 
-                // 軌道を一周（2πラジアン）するごとに1ポイント追加
                 if (accumulatedAngle >= Math.PI * 2) {
                     accumulatedAngle -= Math.PI * 2;
                     addScore(1);
                 }
 
-                if (score > 150 && phase < 5) { phase = 5; phaseUI.innerText = "5"; phaseUI.style.color = "#ffcc00"; }
-                else if (score > 100 && phase < 4) { phase = 4; phaseUI.innerText = "4"; phaseUI.style.color = "#ff00ff"; }
-                else if (score > 50 && phase < 3) { phase = 3; phaseUI.innerText = "3"; }
-                else if (score > 20 && phase < 2) { phase = 2; phaseUI.innerText = "2"; }
+                if (score > 150 && phase < 5) { phase = 5; phaseUI.innerText = "PHASE: 5 (CHAOS)"; phaseUI.style.color = "#ffcc00"; }
+                else if (score > 100 && phase < 4) { phase = 4; phaseUI.innerText = "PHASE: 4 (HELL)"; phaseUI.style.color = "#ff00ff"; }
+                else if (score > 50 && phase < 3) { phase = 3; phaseUI.innerText = "PHASE: 3 (hard)"; }
+                else if (score > 20 && phase < 2) { phase = 2; phaseUI.innerText = "PHASE: 2 (normal)"; }
 
                 if (Math.random() < getSpawnRate()) createEnemy();
 
@@ -490,7 +489,6 @@
                 for (let i = obstacles.length - 1; i >= 0; i--) {
                     let ob = obstacles[i];
                     
-                    // カーブ弾：軌道中心ライン到達後に90度（π/2）だけ曲がり、その後は直進
                     if (ob.isCurve) {
                         if (!ob.hasCurved) {
                             if ((ob.vx > 0 && ob.x >= centerX) ||
@@ -524,7 +522,8 @@
 
                     const dist = Math.hypot(px - ob.x, py - ob.y);
                     
-                    if (dist < 22) {
+                    // #test モード中は無敵
+                    if (!isTestMode && dist < 22) {
                         gameState = 'GAMEOVER';
                         pauseBtn.style.display = 'none';
                         document.getElementById('result-screen').style.display = 'flex';
@@ -554,8 +553,8 @@
                 const size = ob.splitCount >= 2 ? 28 : 24;
                 ctx.fillRect(ob.x - size / 2, ob.y - size / 2, size, size);
             });
-            ctx.fillStyle = "#fff";
-            ctx.shadowBlur = 15; ctx.shadowColor = "#fff";
+            ctx.fillStyle = isTestMode ? "#0ff" : "#fff";
+            ctx.shadowBlur = 15; ctx.shadowColor = isTestMode ? "#0ff" : "#fff";
             ctx.beginPath(); ctx.arc(px, py, 12, 0, Math.PI*2); ctx.fill();
             ctx.shadowBlur = 0;
         }
