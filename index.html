@@ -4,7 +4,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>弾除けゲーム</title>
     <style>
-        * { 
+- { 
             -webkit-tap-highlight-color: transparent; 
             outline: none; 
             box-sizing: border-box; 
@@ -266,6 +266,7 @@
             <div class="result-card">
                 <h2 style="color:#ff0055; margin:0; font-size: 1.2rem;">ゲームオーバー</h2>
                 <div style="font-size: 3rem; font-weight: bold; color: #fff;" id="final-score">0</div>
+                <div id="current-rank-display" style="color: #0ff; font-size: 0.95rem; font-weight: bold; margin-top: 4px;">順位を計算中...</div>
                 
                 <div class="ranking-scroll-area" id="rank-list-box">
                     <div style="padding: 40px; color: #444;">世界ランキング取得中...</div>
@@ -316,7 +317,8 @@
         const isTestMode = window.location.hash === '#test';
         let score = isTestMode ? 151 : 0;
         let angle = 0;
-        let rotationDir = 0.08;
+        const baseRotationSpeed = 0.08;
+        let rotationDir = 1;
         let accumulatedAngle = 0;
         let obstacles = [];
         let phase = 1;
@@ -325,6 +327,16 @@
         let gameState = 'START'; 
         const centerX = 300, centerY = 300, orbitRadius = 90;
         const hellColors = ['#ff0055', '#ffaa00', '#00ff88', '#00e5ff', '#aa55ff', '#ff44cc'];
+
+        function getRotationSpeed() {
+            let multiplier = 1;
+            if (phase >= 5) {
+                multiplier = 1.15;
+            } else if (phase === 4) {
+                multiplier = 1.05;
+            }
+            return baseRotationSpeed * multiplier;
+        }
 
         function addScore(points) {
             score += points;
@@ -364,26 +376,50 @@
             }
         });
 
+        function updateEstimatedRank(targetScore, scoresList) {
+            const rankEl = document.getElementById('current-rank-display');
+            const flooredScore = Math.floor(targetScore);
+            let rank = 1;
+            for (const s of scoresList) {
+                if (s > flooredScore) {
+                    rank++;
+                } else {
+                    break;
+                }
+            }
+            if (scoresList.length === 50 && flooredScore < scoresList[scoresList.length - 1]) {
+                rankEl.innerText = `現在の順位: #${rank}（50位圏外・未登録）`;
+            } else {
+                rankEl.innerText = `現在の順位: #${rank}（未登録）`;
+            }
+        }
+
         async function fetchRankings() {
             const box = document.getElementById('rank-list-box');
+            const rankEl = document.getElementById('current-rank-display');
             try {
                 const q = query(collection(db, "world_ranking"), orderBy("score", "desc"), limit(50));
                 const snap = await getDocs(q);
                 let html = '';
                 let i = 1;
+                const scoresList = [];
                 snap.forEach(doc => {
                     const d = doc.data();
+                    const s = Math.floor(d.score);
+                    scoresList.push(s);
                     html += `
                         <div class="rank-list-item">
                             <span class="r-num">#${i}</span>
                             <span class="r-name">${d.name || '名無し'}</span>
-                            <span class="r-score">${Math.floor(d.score)}</span>
+                            <span class="r-score">${s}</span>
                         </div>`;
                     i++;
                 });
+                updateEstimatedRank(score, scoresList);
                 html += '<div style="height:30px;"></div>';
                 box.innerHTML = html || '<div style="padding:20px;">記録なし</div>';
             } catch (e) {
+                rankEl.innerText = '順位の取得に失敗しました';
                 box.innerHTML = '<div style="padding:20px; color:#ff0055;">読み込みエラー</div>';
             }
         }
@@ -401,7 +437,9 @@
                     createdAt: serverTimestamp()
                 });
                 document.getElementById('submission-ui').innerHTML = "<div style='color:#0ff; padding:10px; font-weight:bold;'>送信完了</div>";
-                fetchRankings();
+                await fetchRankings();
+                document.getElementById('current-rank-display').innerText =
+                    document.getElementById('current-rank-display').innerText.replace('（未登録）', '（登録済み）');
             } catch (e) {
                 btn.disabled = false;
             }
@@ -476,8 +514,9 @@
             lastFrameTime = now;
 
             if (gameState === 'PLAYING') {
-                angle += rotationDir;
-                accumulatedAngle += Math.abs(rotationDir);
+                const stepAngle = getRotationSpeed();
+                angle += rotationDir * stepAngle;
+                accumulatedAngle += stepAngle;
 
                 if (accumulatedAngle >= Math.PI * 2) {
                     accumulatedAngle -= Math.PI * 2;
@@ -541,6 +580,7 @@
                         pauseBtn.style.display = 'none';
                         document.getElementById('result-screen').style.display = 'flex';
                         document.getElementById('final-score').innerText = Math.floor(score);
+                        document.getElementById('current-rank-display').innerText = '順位を計算中...';
                         fetchRankings();
                         return;
                     }
