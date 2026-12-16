@@ -269,7 +269,7 @@
                 <div id="current-rank-display" style="color: #0ff; font-size: 0.95rem; font-weight: bold; margin-top: 4px;">順位を計算中...</div>
                 
                 <div class="ranking-scroll-area" id="rank-list-box">
-                    <div style="padding: 40px; color: #444;">世界ランキング取得中...</div>
+                    <div style="padding: 40px; color: #444;">ランキング取得中...</div>
                 </div>
 
                 <div id="submission-ui">
@@ -331,7 +331,7 @@
         function getRotationSpeed() {
             let multiplier = 1;
             if (phase >= 5) {
-                multiplier = 2;
+                multiplier = 1.4;
             } else if (phase === 4) {
                 multiplier = 1.3;
             }
