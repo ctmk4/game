@@ -466,7 +466,7 @@
 
         function getSpawnRate() {
             const baseRate = 0.03 + (phase * 0.01);
-            if (phase === 4) return baseRate * 0.50;
+            if (phase === 4) return baseRate * 0.45;
             if (phase === 5) return baseRate * 0.38; // フェーズ5の出現間隔を少し長く
             return baseRate;
         }
